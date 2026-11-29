@@ -211,7 +211,7 @@ button:disabled{opacity:.4}
     <p>출발값은 임의로 정한 것입니다. 써보면서 맞춰 주세요. 값은 이 폰에 저장됩니다.</p>
   </div>
   <div id="msg">
-    <h1>스윙 축 코치 <small style="font-size:12px;color:var(--dim)">v121</small></h1>
+    <h1>스윙 축 코치 <small style="font-size:12px;color:var(--dim)">v122</small></h1>
     <p id="howto"></p>
     <button class="main" id="start" style="flex:none;padding:14px 28px">이 기기 카메라로 시작</button>
     <button id="openSaved" style="flex:none;padding:14px 28px;font-size:20px;font-weight:800;margin-top:12px">저장된 영상 분석</button>
@@ -467,7 +467,8 @@ var remoteZoom=1, keepCam=null, rpeer=null, rconn=null, remoteCode=null, remoteR
 // 폰이 꺼지거나 페이지가 닫혀도 WebRTC는 한참 뒤에야 끊김을 알려 줌 → 폰의 생존 신호가 4초 없으면 끊긴 것으로 봄
 setInterval(()=>{ if(remoteCode&&remoteUp&&Date.now()-remoteLast>6000) remoteLost("폰 신호가 6초 없음"); },1000);
 // 연결 단계: server(중개 서버 접속) → find(폰 찾기) → media(영상 연결) → up
-let rstage="";
+let rstage="", sigCnt={};
+function sigTxt(){ return " [받은 신호: 응답 "+(sigCnt.ANSWER||0)+" · 주소 "+(sigCnt.CANDIDATE||0)+" · 영상 요청 "+(sigCnt.OFFER||0)+(rpeer&&rpeer.disconnected?" · 중개 서버와 끊김":"")+(sigCnt.err?" · 진단 불가":"")+"]"; }
 function rstep(stage,text){ rstage=stage; const m="폰 연결 · "+text; setStatus(m, stage==="up"?"on":""); if(!running) $("err").textContent=""; $("rstate").textContent=text; dlog(m); }
 function remoteConnect(code,timeout){
   return new Promise((resolve,reject)=>{
@@ -477,6 +478,8 @@ function remoteConnect(code,timeout){
       rstep("server","중개 서버 접속 중");
       rpeer=new Peer(peerOpts());
       rpeer.on("open",()=>{ if(rstage==="server") rstep("find","폰 찾는 중"); });
+      /* 진단: 중개 서버를 거쳐 폰에서 온 신호(응답·주소 후보)를 센다. 연결이 안 될 때 어느 쪽에서 끊겼는지 보인다 */
+      sigCnt={ANSWER:0,CANDIDATE:0,OFFER:0,other:0}; try{ rpeer.socket.on("message",m=>{ const k=m&&m.type; if(k in sigCnt) sigCnt[k]++; else sigCnt.other++; }); }catch(e){ sigCnt.err=String(e); }
       rpeer.on("call",call=>{
         rstep("media","폰 찾음 · 영상 연결 중");
         call.answer();
@@ -522,8 +525,8 @@ function remoteConnect(code,timeout){
     if(rpeer.open) go(); else rpeer.once("open",go);
     setTimeout(()=>{ if(lastErr==="peer-unavailable"&&rstage==="find") return failT("peer-unavailable"); fail(
         rstage==="server" ? "중개 서버(0.peerjs.com)에 접속하지 못했습니다. 인터넷 연결을 확인하거나 잠시 뒤 다시 시도해 주세요."
-      : rstage==="find" ? "폰의 응답이 도착하지 않았습니다. 폰 화면에 '경로 찾는 중'이 보이면 이 와이파이가 기기끼리의 통신을 막고 있을 가능성이 큽니다. 폰 핫스팟을 켜고 이 기기를 거기에 연결한 뒤 다시 시도해 주세요."
-      : "폰은 찾았지만 영상이 오지 않습니다. 두 기기를 같은 와이파이에 연결하세요(폰이 LTE/5G면 안 됩니다). 안 되면 폰 핫스팟에 아이패드를 연결하세요."); },timeout||20000);
+      : rstage==="find" ? sigTxt()+" 폰의 응답이 도착하지 않았습니다. 폰 화면에 '경로 찾는 중'이 보이면 이 와이파이가 기기끼리의 통신을 막고 있을 가능성이 큽니다. 폰 핫스팟을 켜고 이 기기를 거기에 연결한 뒤 다시 시도해 주세요."
+      : sigTxt()+" 폰은 찾았지만 영상이 오지 않습니다. 두 기기를 같은 와이파이에 연결하세요(폰이 LTE/5G면 안 됩니다). 안 되면 폰 핫스팟에 아이패드를 연결하세요."); },timeout||20000);
   });
 }
 function onRemoteData(d){
