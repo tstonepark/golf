@@ -248,7 +248,13 @@ export function viewOf(pose,tr,i0,i1){
 }
 export function posePhases(pose,fps,ci){
   const hy=i=>pose[i]&&pose[i].hands[1];
-  let imp=ci; for(let i=Math.max(0,ci-Math.round(0.15*fps));i<=Math.min(pose.length-1,ci+Math.round(0.15*fps));i++) if(hy(i)!=null&&hy(i)>(hy(imp)??-1)) imp=i;
+  /* Impact = the lowest hands near the coarse impact. After impact the hands are blurred and half hidden (down-the-line), and the pose
+     model sometimes drops them 30~40 px for a few frames. That one jump became "the lowest hands" and moved impact 0.13 s late.
+     A frame only counts when its hands height agrees with the frames around it (median of +-0.03 s). */
+  const w=Math.max(2,Math.round(0.03*fps)), med=i=>{ const q=[]; for(let j=i-w;j<=i+w;j++){ const y=hy(j); if(y!=null) q.push(y); } q.sort((a,b)=>a-b); return q.length?q[q.length>>1]:null; };
+  const jt=0.012*Math.max(...pose.filter(Boolean).map(p=>p.hands[1])), ok=i=>{ const y=hy(i), m=med(i); return y!=null&&m!=null&&Math.abs(y-m)<=jt; };
+  let imp=-1; for(let i=Math.max(0,ci-Math.round(0.15*fps));i<=Math.min(pose.length-1,ci+Math.round(0.15*fps));i++) if(ok(i)&&(imp<0||hy(i)>hy(imp))) imp=i;
+  if(imp<0){ imp=ci; for(let i=Math.max(0,ci-Math.round(0.15*fps));i<=Math.min(pose.length-1,ci+Math.round(0.15*fps));i++) if(hy(i)!=null&&hy(i)>(hy(imp)??-1)) imp=i; }
   let top=-1,mn=1e9; for(let i=Math.max(0,imp-Math.round(2.2*fps));i<imp-Math.round(0.18*fps);i++){ const y=hy(i); if(y!=null&&y<mn){mn=y;top=i;} }
   if(top<0) return null;
   for(let i=top;i<imp-Math.round(0.18*fps);i++){ const y=hy(i); if(y!=null&&y<=mn+8) top=i; }
