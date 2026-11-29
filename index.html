@@ -211,14 +211,14 @@ button:disabled{opacity:.4}
     <p>출발값은 임의로 정한 것입니다. 써보면서 맞춰 주세요. 값은 이 폰에 저장됩니다.</p>
   </div>
   <div id="msg">
-    <h1>스윙 축 코치 <small style="font-size:12px;color:var(--dim)">v120</small></h1>
+    <h1>스윙 축 코치 <small style="font-size:12px;color:var(--dim)">v121</small></h1>
     <p id="howto"></p>
     <button class="main" id="start" style="flex:none;padding:14px 28px">이 기기 카메라로 시작</button>
     <button id="openSaved" style="flex:none;padding:14px 28px;font-size:20px;font-weight:800;margin-top:12px">저장된 영상 분석</button>
     <p class="hint" style="margin:6px 0 0;font-size:16px;opacity:.75">아이패드(사진·파일)에 있는 스윙 영상을 골라 분석합니다</p>
     <div id="remote">
       <p style="color:var(--ink);font-size:16px;margin:0">또는 <b>폰 카메라</b>로 찍고 여기서 보기</p>
-      <p style="font-size:14px;margin:0">폰의 <b>삼성 인터넷</b>(크롬 말고)에서 <b style="color:var(--axis)">tstonepark.github.io/golf/cam.html</b> 을 열고, 폰 화면의 번호를 입력하세요.</p>
+      <p style="font-size:14px;margin:0">폰에서 <b>스윙 카메라</b> 앱을 켜고, 앱 화면의 번호를 입력하세요. 연습장 와이파이에서 연결이 안 되면 <b>폰 핫스팟</b>에 이 기기를 연결하세요.</p>
       <div style="display:flex;gap:8px;justify-content:center">
         <input id="rcode" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="6자리 번호" autocomplete="off" aria-label="폰 화면의 번호">
         <button class="main" id="rconnect" style="flex:none;padding:14px 22px">폰 연결</button>
@@ -504,7 +504,7 @@ function remoteConnect(code,timeout){
     };
     let lastErr="";
     const failT=t=>fail(
-        t==="peer-unavailable" ? "폰을 찾지 못했습니다. 폰에서 cam.html을 열고 '카메라 켜기'를 누른 뒤, 폰 화면에 '아이패드 연결 기다리는 중'이 보이는지와 번호가 맞는지 확인해 주세요."
+        t==="peer-unavailable" ? "폰을 찾지 못했습니다. 폰에서 스윙 카메라 앱을 켜고, 폰 화면에 '아이패드 연결 기다리는 중'이 보이는지와 번호가 맞는지 확인해 주세요."
       : t==="ice-failed" ? "폰은 찾았지만 영상 경로가 막혔습니다. 두 기기를 같은 와이파이에 연결하세요(폰이 LTE/5G면 안 됩니다). 연습장 와이파이가 기기끼리 통신을 막으면 폰 핫스팟을 켜고 아이패드를 거기에 연결하세요."
       : t==="network"||t==="server-error"||t==="socket-error"||t==="socket-closed" ? "중개 서버(0.peerjs.com)에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요."
       : "연결 오류 ("+t+")");
@@ -522,7 +522,7 @@ function remoteConnect(code,timeout){
     if(rpeer.open) go(); else rpeer.once("open",go);
     setTimeout(()=>{ if(lastErr==="peer-unavailable"&&rstage==="find") return failT("peer-unavailable"); fail(
         rstage==="server" ? "중개 서버(0.peerjs.com)에 접속하지 못했습니다. 인터넷 연결을 확인하거나 잠시 뒤 다시 시도해 주세요."
-      : rstage==="find" ? "폰이 응답하지 않습니다. 폰 화면이 켜져 있고 '아이패드 연결 기다리는 중'이 보이는지 확인해 주세요."
+      : rstage==="find" ? "폰의 응답이 도착하지 않았습니다. 폰 화면에 '경로 찾는 중'이 보이면 이 와이파이가 기기끼리의 통신을 막고 있을 가능성이 큽니다. 폰 핫스팟을 켜고 이 기기를 거기에 연결한 뒤 다시 시도해 주세요."
       : "폰은 찾았지만 영상이 오지 않습니다. 두 기기를 같은 와이파이에 연결하세요(폰이 LTE/5G면 안 됩니다). 안 되면 폰 핫스팟에 아이패드를 연결하세요."); },timeout||20000);
   });
 }

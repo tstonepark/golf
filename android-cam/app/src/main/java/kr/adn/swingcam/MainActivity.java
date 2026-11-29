@@ -768,7 +768,7 @@ public class MainActivity extends Activity {
                 case "CANDIDATE": {
                     JSONObject c = p.getJSONObject("candidate");
                     IceCandidate ic = new IceCandidate(c.optString("sdpMid"), c.optInt("sdpMLineIndex"), c.getString("candidate"));
-                    if (cid.equals(dataId) && dataPc != null) { if (dataRemoteSet) dataPc.addIceCandidate(ic); else pendData.add(ic); }
+                    if (cid.equals(dataId) && dataPc != null) { sigIn++; pathStatus(); if (dataRemoteSet) dataPc.addIceCandidate(ic); else pendData.add(ic); }
                     else if (cid.equals(mediaId) && mediaPc != null) { if (mediaRemoteSet) mediaPc.addIceCandidate(ic); else pendMedia.add(ic); }
                     break;
                 }
@@ -785,7 +785,7 @@ public class MainActivity extends Activity {
     private void acceptData(String src, String cid, String sdp) {
         closeRemote();
         remote = src; dataId = cid; dataRemoteSet = false; pendData.clear();
-        status("아이패드가 접속함 · 경로 찾는 중", false);
+        sigOut = 0; sigIn = 0; ansSent = false; pathUp = false; pathStatus();
         dataPc = factory.createPeerConnection(rtcConfig(), new PcObs("data", cid) {
             @Override public void onDataChannel(DataChannel ch) {
                 dc = ch;
@@ -812,7 +812,8 @@ public class MainActivity extends Activity {
                             pj.send("ANSWER", remote, new JSONObject()
                                     .put("sdp", new JSONObject().put("type", "answer").put("sdp", d.description))
                                     .put("type", "data").put("connectionId", cid).put("browser", "chrome"));
-                        } catch (Exception ignore) {}
+                            ansSent = true; pathStatus();
+                        } catch (Exception e) { status("응답 보내기 실패: " + e.getMessage(), true); }
                     }
                 }, new MediaConstraints());
             }
@@ -820,7 +821,7 @@ public class MainActivity extends Activity {
     }
 
     private void onDataOpen() {
-        status("아이패드 연결됨 · 영상 보내는 중", false);
+        pathUp = true; status("아이패드 연결됨 · 영상 보내는 중", false);
         sendInfo();
         if (mediaPc == null) startCall();
     }
@@ -860,6 +861,9 @@ public class MainActivity extends Activity {
         dc = null; mediaPc = null; dataPc = null; mediaId = null; dataId = null; remote = null;
     }
 
+    /* 연결이 어디서 멈췄는지 폰 화면에 보이게: 응답을 보냈는지, 주소 후보를 몇 개 보내고 받았는지 */
+    private volatile int sigOut = 0, sigIn = 0; private volatile boolean ansSent = false, pathUp = false;
+    private void pathStatus() { if (!pathUp) status("아이패드가 접속함 · 경로 찾는 중 (응답 " + (ansSent ? "보냄" : "준비 중") + " · 내 주소 " + sigOut + "개 보냄 · 상대 주소 " + sigIn + "개 받음)", false); }
     /** 연결 상태 감시 + 경로 후보를 상대에게 전달 */
     private class PcObs implements PeerConnection.Observer {
         final String kind, cid;
@@ -869,6 +873,7 @@ public class MainActivity extends Activity {
                 pj.send("CANDIDATE", remote, new JSONObject()
                         .put("candidate", new JSONObject().put("candidate", c.sdp).put("sdpMid", c.sdpMid).put("sdpMLineIndex", c.sdpMLineIndex))
                         .put("type", kind).put("connectionId", cid));
+                if ("data".equals(kind)) { sigOut++; pathStatus(); }
             } catch (Exception ignore) {}
         }
         @Override public void onIceConnectionChange(PeerConnection.IceConnectionState s) {
