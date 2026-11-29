@@ -95,9 +95,6 @@ public class MainActivity extends Activity {
     private boolean wide;                     /* 광각 렌즈(정면 촬영 때 가까이서 전신이 들어오게) */
     private boolean wideHsOk = true;          /* 광각 렌즈가 240fps 고속을 지원하는지(기기마다 다름) */
     private android.widget.Button lensBtn;
-    /* 촬영 기준: 기준으로 삼은 자세의 [몸 크기, 골반 x, 골반 y, 어깨너비 비율]을 렌즈·방향별로 기억하고, 설 때마다 같은 조건인지 안내한다 */
-    private Button refBtn; private TextView guideTv; private volatile double[] setupNow = null; private volatile long setupAt = 0;
-    private final double[][] setupHist = new double[20][]; private int setupIdx = 0;
     private RingRecorder rr; private Surface recSurface;
     private Button autoBtn; private boolean autoOn = true; private volatile int autoMode = 1; /* 0 끔 · 1 공을 칠 때만(동작+소리) · 2 동작만(빈 스윙 포함) */ private volatile long lastSaveAt = 0; private Thread mic; private volatile boolean micRun = false;
     private int fwd = 0;                      // 고속일 때 아이패드로는 4장 중 1장만(60fps)
@@ -183,14 +180,6 @@ public class MainActivity extends Activity {
 
         levelTv = tv("", 22, Color.WHITE); levelTv.setGravity(Gravity.CENTER);
         root.addView(levelTv);
-        guideTv = tv("촬영 기준: 어드레스로 서면 안내가 나옵니다", 24, Color.WHITE); guideTv.setGravity(Gravity.CENTER);
-        root.addView(guideTv);
-        refBtn = btn("이 자리를 촬영 기준으로 저장"); refBtn.setOnClickListener(v -> {
-            double[] m = setupNow; if (m == null || System.currentTimeMillis() - setupAt > 3000) { toast("어드레스 자세로 2초쯤 가만히 서 주세요"); return; }
-            String k = refKey(m[3]); if (k == null) { toast("정면도 후면도 아닌 비스듬한 방향입니다. 폰 위치를 다시 잡아 주세요"); return; }
-            prefs.edit().putString(k, m[0] + "," + m[1] + "," + m[2] + "," + m[3]).apply(); toast((k.endsWith("face") ? "정면" : "후면") + " · " + (wide ? "광각" : "기본 렌즈") + " 촬영 기준을 저장했습니다"); });
-        refBtn.setOnLongClickListener(v -> { double[] m = setupNow; String k = m == null ? null : refKey(m[3]); if (k != null) { prefs.edit().remove(k).apply(); toast("이 방향의 촬영 기준을 지웠습니다"); } return true; });
-        root.addView(refBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 150));
         infoTv = tv("", 16, Color.rgb(143, 163, 154)); infoTv.setGravity(Gravity.CENTER);
         root.addView(infoTv);
 
@@ -271,7 +260,7 @@ public class MainActivity extends Activity {
             // 아이패드로는 최대 60fps만 (시간 기준: 미리보기 프레임이 드물게 와도 더 줄이지 않음)
             long tn = frame.getTimestampNs();
             if (tn - lastMotNs > 66_000_000L) { lastMotNs = tn; measureMotion(frame); }
-            if (!watchBusy && !Analyzer.busy && tn - lastWatchNs > 60_000_000L) { lastWatchNs = tn; watch(frame); }   /* 자동 저장이 꺼져 있어도 촬영 기준 안내를 위해 골퍼를 본다 */
+            if (autoOn && !watchBusy && !Analyzer.busy && tn - lastWatchNs > 60_000_000L) { lastWatchNs = tn; watch(frame); }
             if (sending) return;
             if (hs && tn - lastFwdNs < 15_000_000L) return; lastFwdNs = tn;
             VideoFrame.Buffer nb = SwingFrameUtil.undoRotation(frame.getBuffer(), -sensorOrientation);
@@ -474,36 +463,12 @@ public class MainActivity extends Activity {
         for (int k = 0; k < 3; k++) { final int kk = k + 1; double[] a = new double[v.size()]; for (int i = 0; i < a.length; i++) a[i] = v.get(i)[kk]; java.util.Arrays.sort(a); o[k] = a[a.length >> 1]; }
         return o[2] > 0.05 ? o : null;
     }
-    private String refKey(double r) { String v = r >= 0.5 ? "face" : r < 0.3 ? "dtl" : null; return v == null ? null : "ref_" + (wide ? "w" : "n") + "_" + v; }
-    /** 어드레스처럼 손이 낮고 가만히 있을 때의 촬영 상태를 모아(최근 약 1.5초 중앙값) 기준과 비교해 안내 문구를 만든다 */
-    private void setupGuide(double[] p, double tl, double hipX, double hipY, double h, long t) {
-        if (h > 0.45) return;   // 손이 올라가 있으면(스윙 중) 판단하지 않는다
-        double[] cur = {tl / wH, hipX / wW, hipY / wH, Math.abs(p[2] - p[4]) / tl};
-        java.util.ArrayList<double[]> v = new java.util.ArrayList<>();
-        synchronized (setupHist) { setupHist[setupIdx] = new double[]{t, cur[0], cur[1], cur[2], cur[3]}; setupIdx = (setupIdx + 1) % setupHist.length; for (double[] e : setupHist) if (e != null && t - e[0] < 1800) v.add(e); }
-        if (v.size() < 8) return;
-        double[] m = new double[4]; for (int k = 0; k < 4; k++) { double[] a = new double[v.size()]; for (int i = 0; i < a.length; i++) a[i] = v.get(i)[k + 1]; java.util.Arrays.sort(a); m[k] = a[a.length >> 1]; }
-        setupNow = m; setupAt = t;
-        String key = refKey(m[3]); String txt; int col;
-        if (key == null) { txt = "비스듬한 방향입니다 · 폰을 몸 정면이나 타깃 반대쪽 정후방에 두세요"; col = Color.rgb(255, 138, 101); }
-        else { String sv = prefs.getString(key, null); String vn = key.endsWith("face") ? "정면" : "후면";
-            if (sv == null) { txt = vn + " 촬영 기준 없음 · 자리를 잡고 아래 버튼으로 저장"; col = Color.rgb(143, 163, 154); }
-            else { String[] q = sv.split(","); double r0 = Double.parseDouble(q[0]), x0 = Double.parseDouble(q[1]), y0 = Double.parseDouble(q[2]), d0 = Double.parseDouble(q[3]);
-                java.util.ArrayList<String> w = new java.util.ArrayList<>(); double sz = m[0] / r0 - 1;
-                if (sz > 0.10) w.add("폰을 더 멀리 (몸이 " + Math.round(sz * 100) + "% 크게 찍힘)"); else if (sz < -0.10) w.add("폰을 더 가까이 (몸이 " + Math.round(-sz * 100) + "% 작게 찍힘)");
-                if (m[1] - x0 > 0.07) w.add("몸이 기준보다 화면 오른쪽"); else if (m[1] - x0 < -0.07) w.add("몸이 기준보다 화면 왼쪽");
-                if (m[2] - y0 > 0.07) w.add("몸이 기준보다 화면 아래쪽"); else if (m[2] - y0 < -0.07) w.add("몸이 기준보다 화면 위쪽");
-                if (Math.abs(m[3] - d0) > 0.12) w.add("폰 방향이 기준과 다름 (어깨너비 " + String.format("%.2f → %.2f", d0, m[3]) + ")");
-                if (w.isEmpty()) { txt = "✔ " + vn + " 촬영 조건 일치"; col = Color.rgb(88, 214, 141); } else { txt = vn + " · " + android.text.TextUtils.join(" · ", w); col = Color.rgb(255, 196, 77); } } }
-        final String ft = txt; final int fc = col; ui.post(() -> { guideTv.setText(ft); guideTv.setTextColor(fc); });
-    }
     private void onWatch(double[] p, long t) {
         if (p == null) { watchTxt = "골퍼 안 보임"; return; }
         double shX = (p[2] + p[4]) / 2, shY = (p[3] + p[5]) / 2, hipX = (p[14] + p[16]) / 2, hipY = (p[15] + p[17]) / 2, hy = (p[7] + p[9] + p[11] + p[13]) / 4;
         double tl = Math.hypot(shX - hipX, shY - hipY); if (tl < 6) { watchTxt = "골퍼가 너무 작음"; return; }
         double h = (hipY - hy) / tl;   // 손 높이: 0=골반, 1=어깨
         watchTxt = "골퍼 인식됨"; wSeenAt = t; if (h > 1.0) wHighAt = t;
-        try { setupGuide(p, tl, hipX, hipY, h, t); } catch (Throwable ignore) {}
         synchronized (boxHist) { boxHist[boxIdx] = new double[]{t, hipX / wW, hipY / wH, ((p[19] + p[21]) / 2 - p[1]) / wH}; boxIdx = (boxIdx + 1) % boxHist.length; }
         if (h > 1.0) wTopAt = t;
         else if (autoMode == 2 && h < 0.6 && wTopAt > 0 && t - wTopAt < 700 && t - wFired > 6000 && t - lastHitSave > 6000) {   // 동작만으로 저장하는 것은 '빈 스윙도 포함' 모드에서만
@@ -690,7 +655,7 @@ public class MainActivity extends Activity {
                 levelTv.setTextColor(bad ? Color.rgb(255, 138, 101) : Color.rgb(88, 214, 141));
             }
             infoTv.setText(String.format("%dx%d · 원본 녹화 %.0ffps · 화면 %.0ffps · 셔터 %s · ISO %d", W, H, recFps, camFps,
-                    curExp > 0 ? "1/" + Math.round(1e9 / curExp) : "?", curIso) + " · " + watchTxt);
+                    curExp > 0 ? "1/" + Math.round(1e9 / curExp) : "?", curIso) + (autoOn ? " · " + watchTxt : ""));
             if (dc != null && dc.state() == DataChannel.State.OPEN) {
                 try {
                     if (pitch != null) sendData(new JSONObject().put("t", "tilt").put("pitch", pitch).put("roll", roll));
@@ -768,7 +733,7 @@ public class MainActivity extends Activity {
                 case "CANDIDATE": {
                     JSONObject c = p.getJSONObject("candidate");
                     IceCandidate ic = new IceCandidate(c.optString("sdpMid"), c.optInt("sdpMLineIndex"), c.getString("candidate"));
-                    if (cid.equals(dataId) && dataPc != null) { sigIn++; pathStatus(); if (dataRemoteSet) dataPc.addIceCandidate(ic); else pendData.add(ic); }
+                    if (cid.equals(dataId) && dataPc != null) { if (dataRemoteSet) dataPc.addIceCandidate(ic); else pendData.add(ic); }
                     else if (cid.equals(mediaId) && mediaPc != null) { if (mediaRemoteSet) mediaPc.addIceCandidate(ic); else pendMedia.add(ic); }
                     break;
                 }
@@ -785,7 +750,7 @@ public class MainActivity extends Activity {
     private void acceptData(String src, String cid, String sdp) {
         closeRemote();
         remote = src; dataId = cid; dataRemoteSet = false; pendData.clear();
-        sigOut = 0; sigIn = 0; ansSent = false; pathUp = false; pathStatus();
+        status("아이패드가 접속함 · 경로 찾는 중", false);
         dataPc = factory.createPeerConnection(rtcConfig(), new PcObs("data", cid) {
             @Override public void onDataChannel(DataChannel ch) {
                 dc = ch;
@@ -812,8 +777,7 @@ public class MainActivity extends Activity {
                             pj.send("ANSWER", remote, new JSONObject()
                                     .put("sdp", new JSONObject().put("type", "answer").put("sdp", d.description))
                                     .put("type", "data").put("connectionId", cid).put("browser", "chrome"));
-                            ansSent = true; pathStatus();
-                        } catch (Exception e) { status("응답 보내기 실패: " + e.getMessage(), true); }
+                        } catch (Exception ignore) {}
                     }
                 }, new MediaConstraints());
             }
@@ -821,7 +785,7 @@ public class MainActivity extends Activity {
     }
 
     private void onDataOpen() {
-        pathUp = true; status("아이패드 연결됨 · 영상 보내는 중", false);
+        status("아이패드 연결됨 · 영상 보내는 중", false);
         sendInfo();
         if (mediaPc == null) startCall();
     }
@@ -861,9 +825,6 @@ public class MainActivity extends Activity {
         dc = null; mediaPc = null; dataPc = null; mediaId = null; dataId = null; remote = null;
     }
 
-    /* 연결이 어디서 멈췄는지 폰 화면에 보이게: 응답을 보냈는지, 주소 후보를 몇 개 보내고 받았는지 */
-    private volatile int sigOut = 0, sigIn = 0; private volatile boolean ansSent = false, pathUp = false;
-    private void pathStatus() { if (!pathUp) status("아이패드가 접속함 · 경로 찾는 중 (응답 " + (ansSent ? "보냄" : "준비 중") + " · 내 주소 " + sigOut + "개 보냄 · 상대 주소 " + sigIn + "개 받음)", false); }
     /** 연결 상태 감시 + 경로 후보를 상대에게 전달 */
     private class PcObs implements PeerConnection.Observer {
         final String kind, cid;
@@ -873,7 +834,6 @@ public class MainActivity extends Activity {
                 pj.send("CANDIDATE", remote, new JSONObject()
                         .put("candidate", new JSONObject().put("candidate", c.sdp).put("sdpMid", c.sdpMid).put("sdpMLineIndex", c.sdpMLineIndex))
                         .put("type", kind).put("connectionId", cid));
-                if ("data".equals(kind)) { sigOut++; pathStatus(); }
             } catch (Exception ignore) {}
         }
         @Override public void onIceConnectionChange(PeerConnection.IceConnectionState s) {
