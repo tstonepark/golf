@@ -75,7 +75,7 @@ input[type=file]{display:none}
       <div id="phase" hidden></div>
       <div id="legend" hidden><span style="color:var(--back)">━ 백스윙</span> <span style="color:var(--down)">━ 다운스윙</span> <span style="color:var(--after)">━ 팔로스루</span><br><span style="color:var(--shaft)">━ 샤프트선</span> <span style="color:var(--shoulder)">━ 어깨선</span> · 점선=가려져 추정</div>
       <div id="start">
-        <div class="big">스윙 영상 분석 <small style="font-size:16px;color:var(--dim)">v125</small></div>
+        <div class="big">스윙 영상 분석 <small style="font-size:16px;color:var(--dim)">v126</small></div>
         <p>폰에 저장된 <b>240fps 원본 영상</b>(갤러리 → Movies/SwingCam)을 불러오면 아이패드가 직접 헤드 궤적·플레인·몸 회전을 분석합니다. 처음 한 번은 모델(약 40MB)을 내려받습니다.</p>
         <button class="main" id="pick">영상 불러오기</button>
         <div id="prog"><div id="bar"><i></i></div><div id="pt"></div></div>
@@ -103,9 +103,9 @@ input[type=file]{display:none}
 <script src="../vendor/ort/ort.webgpu.min.js"></script>
 <script src="../vendor/mp4box/mp4box.all.min.js"></script>
 <script type="module">
-import {W,H,setFrame,loadHead,headInfer,demux,decodeRange} from "./engine.js?v=125";
-import * as A from "./analysis.js?v=125";
-import {diagnose,summary} from "./diagnose.js?v=125";
+import {W,H,setFrame,loadHead,headInfer,demux,decodeRange} from "./engine.js?v=126";
+import * as A from "./analysis.js?v=126";
+import {diagnose,summary} from "./diagnose.js?v=126";
 const $=id=>document.getElementById(id);
 let R=null, showLines=true, vfps=240;
 
@@ -298,7 +298,11 @@ function finish(D,file,T0){
   /* 정면에서 클럽이 화면 밖으로 나가는지(추정): 팔을 편 채 클럽이 수평이 될 때 헤드는 어깨에서 (팔 길이의 0.6 + 클럽 길이)만큼 옆에 있다.
      그 자리가 화면 밖이면 그 구간의 헤드는 찍히지 않아 측정할 수 없고, 벽·조명이 헤드로 잘못 잡히기 쉽다. */
   let frameOut=null; if(view==="face"&&kp.A&&clubL){ const ext=0.6*Math.hypot(kp.A.sh[0]-kp.A.hands[0],kp.A.sh[1]-kp.A.hands[1])+clubL, l=Math.max(0,ext-kp.A.sh[0])/W, r=Math.max(0,kp.A.sh[0]+ext-W)/W; if(l>0.03||r>0.03) frameOut={l:+l.toFixed(3),r:+r.toFixed(3),need:+((W+Math.max(l,r)*W*2)/W).toFixed(2)}; }
-  R={frameOut,crop,noClub,kp,st4,burst,cam,secs:D.phone?D.secs:(performance.now()-T0)/1000,phone:!!D.phone,ms:D.ms||null,phoneErr,M,nGrip,ts,gaps,slow,hd:pose.map(p=>p?[+p.hands[0].toFixed(1),+p.hands[1].toFixed(1)]:null),name:file.name||'',view,vw,fo,po,fps,n,ph,tr,cv,pl,bd,ep,pd,seen,span,t0:D.t0};
+  /* 구간별 헤드 추적 신뢰도: 그 구간 장면 중 헤드를 찾은 비율과 가장 길게 놓친 시간. 낮은 구간의 헤드·궤도 값은 믿지 않도록 화면에 그대로 보여 준다. */
+  const trk=[]; if(!noClub){ const mid=(po&&po.p3!=null&&po.p3>ph.start&&po.p3<ph.top)?po.p3:Math.round((ph.start+ph.top)/2), fe=Math.min(n-1,ph.imp+Math.round(0.3*fps));
+    for(const [name,a,b] of [["백스윙 전반",ph.start,mid],["백스윙 후반",mid,ph.top],["다운스윙",ph.top,ph.imp],["팔로스루",ph.imp,fe]]){ let c=0,g=0,gm=0; for(let i=a;i<=b;i++){ if(tr[i]){ c++; g=0; } else { g++; if(g>gm) gm=g; } }
+      const cov=c/Math.max(1,b-a+1); trk.push({name,cov:+cov.toFixed(2),gap:+(gm/fps).toFixed(2),lv:cov>=0.6?"ok":cov>=0.3?"mid":"low"}); } }
+  R={trk,frameOut,crop,noClub,kp,st4,burst,cam,secs:D.phone?D.secs:(performance.now()-T0)/1000,phone:!!D.phone,ms:D.ms||null,phoneErr,M,nGrip,ts,gaps,slow,hd:pose.map(p=>p?[+p.hands[0].toFixed(1),+p.hands[1].toFixed(1)]:null),name:file.name||'',view,vw,fo,po,fps,n,ph,tr,cv,pl,bd,ep,pd,seen,span,t0:D.t0};
   prog("완료",1);
 }
 // ---------- results panel ----------
@@ -339,9 +343,9 @@ function detailHtml(){
       <div class="row"><span>임팩트 · 가슴</span><b>${oc(bd.imp,"chest")}</b></div><div class="row"><span>임팩트 · 골반</span><b>${oc(bd.imp,"pelvis")}</b></div>
       <div class="dimt">투어 평균(참고): 탑 가슴 약 90°·골반 약 45°, 임팩트 때는 골반 약 40°·가슴 약 25° 타깃 쪽으로 열림. 카메라 1대 추정값이라 오차가 큽니다(특히 뒤에서 찍을 때).</div></div>`;
   }
-  h+=`<div class="card"><h3>측정 품질</h3><div class="row"><span>헤드 실측</span><b>${Math.round(seen/span*100)}%</b></div>
+  h+=`<div class="card"><h3>측정 품질</h3><div class="row"><span>헤드 실측</span><b>${Math.round(seen/span*100)}%</b></div>${(R.trk||[]).map(t=>`<div class="row"><span>· ${t.name}</span><b class="${t.lv==="ok"?"ok":t.lv==="mid"?"warn":"bad"}">${Math.round(t.cov*100)}% · ${t.lv==="ok"?"믿을 만함":t.lv==="mid"?"참고만":"측정 안 됨"}</b></div>`).join("")}${(R.trk||[]).some(t=>t.lv!=="ok")?`<div class="dimt">비율이 낮은 구간에서는 헤드를 놓쳤습니다. 그 구간의 헤드 잔상과 궤도 값은 믿지 마세요(가장 길게 놓친 시간: ${(R.trk||[]).filter(t=>t.lv!=="ok").map(t=>t.name+" "+t.gap+"초").join(" · ")}).</div>`:""}
     <div class="row"><span>영상</span><b>${Math.round(fps/(R.slow||1))}fps${R.slow>1?" (슬로모션 약 "+R.slow+"배)":""} · ${({face:"정면",dtl:"후면",angle:"비스듬"})[R.view]||"-"}</b></div><div class="row"><span>분석 시간</span><b>${R.phone?"폰에서 ":""}${Math.round(R.secs||0)}초</b></div>
-    <div class="dimt">${R.name?R.name+" · ":""}엔진 ${R.ep}/${R.pd} · 분석기 v125</div></div>`;
+    <div class="dimt">${R.name?R.name+" · ":""}엔진 ${R.ep}/${R.pd} · 분석기 v126</div></div>`;
   return h;
 }
 const HK="swinghist";
@@ -541,7 +545,7 @@ function results(save){
   const na=D.items.filter(x=>x.sev==="na");
   let h=`<div class="sum ${D.issues.some(x=>x.sev==="bad")?"bad":D.issues.length?"warn":"ok"}">${D.issues.length?`고칠 점 <b>${D.issues.length}</b>가지 · 양호 ${D.good.length}가지`:`뚜렷한 문제 없음 · 양호 ${D.good.length}가지`}</div>`;
   { const m=R.ms, f=v=>(v/1000).toFixed(1);   // 어디서 시간이 걸렸는지 그대로 표시
-    h+=`<div class="dimt" style="text-align:center">분석 ${R.phone?"폰":"아이패드"} ${Math.round(R.secs||0)}초${m?` (준비 ${f(m[0])} · 1차 ${f(m[1])} · 2차 ${f(m[2])}초)`:""}${R.phoneErr?" · 폰 측정값은 쓰지 못해 아이패드가 다시 분석":""} · v125</div>`; }
+    h+=`<div class="dimt" style="text-align:center">분석 ${R.phone?"폰":"아이패드"} ${Math.round(R.secs||0)}초${m?` (준비 ${f(m[0])} · 1차 ${f(m[1])} · 2차 ${f(m[2])}초)`:""}${R.phoneErr?" · 폰 측정값은 쓰지 못해 아이패드가 다시 분석":""} · v126</div>`; }
   if(R.frameOut){ const f=R.frameOut, side=[f.l>0.03?"왼쪽":"",f.r>0.03?"오른쪽":""].filter(Boolean).join(" · ");
     h+=`<div class="card"><div class="dimt warn">클럽이 화면 밖으로 나갑니다(추정: ${side}). 그 구간의 헤드는 찍히지 않아 측정할 수 없고, 벽이나 조명이 헤드로 잘못 잡힐 수 있습니다. 머리·어깨·골반 이동 값에는 영향이 없습니다. 헤드 궤적까지 보려면 더 물러나거나 앱의 광각 버튼을 켜야 합니다.</div></div>`; }
   if(R.burst) h+=`<div class="card"><div class="dimt warn">이 영상은 장면이 몇 장씩 뭉쳐 찍혔습니다(광각 고속 녹화의 문제). 실제 움직임은 초당 15장 정도만 담겨 있어 시간·임팩트·클럽 관련 값이 거칩니다. 앱을 130 이상으로 올리면 광각은 고른 60fps로 찍힙니다.</div></div>`;
@@ -776,7 +780,7 @@ async function makePdf(onProg){
   // 1쪽~: 요약과 진단
   newPage(); text("스윙 분석 리포트",50,{bold:true}); gap(6);
   text((R.name||"이름 없는 영상")+" · 만든 시각 "+new Date().toLocaleString("ko-KR"),24,{color:"#444"});
-  text("분석기 v125 · 방향 "+({dtl:"후면",face:"정면",angle:"비스듬"}[R.view]||R.view)+" · 영상 "+Math.round(R.fps/(R.slow||1))+"fps"+(R.slow>1?"(슬로모션 약 "+R.slow+"배) ":" ")+R.n+"장면 · 분석 "+(R.phone?"폰":"이 기기")+" "+Math.round(R.secs||0)+"초 ("+R.ep+"/"+R.pd+")",24,{color:"#444"}); rule();
+  text("분석기 v126 · 방향 "+({dtl:"후면",face:"정면",angle:"비스듬"}[R.view]||R.view)+" · 영상 "+Math.round(R.fps/(R.slow||1))+"fps"+(R.slow>1?"(슬로모션 약 "+R.slow+"배) ":" ")+R.n+"장면 · 분석 "+(R.phone?"폰":"이 기기")+" "+Math.round(R.secs||0)+"초 ("+R.ep+"/"+R.pd+")",24,{color:"#444"}); rule();
   // 결과 화면에 보이는 내용을 그대로 옮긴다(접혀 있는 '나머지'·'양호'·'상세 수치'도 펼쳐서): 종합 진단, 프로 비교, 기록 비교, 상세 수치
   { const CLR=el=>el.classList.contains("bad")?"#c62828":el.classList.contains("warn")?"#b26a00":el.classList.contains("ok")?"#1b7a3a":null, T=el=>(el.textContent||"").replace(/\s+/g," ").trim();
     const emit=(el,ind)=>{ if(el.nodeType!==1||el.tagName==="BUTTON"||el.hidden) return; if(el.id==="fixpics"){ text("(그림은 뒤쪽 「고칠 점 그림」 쪽에 있습니다)",22,{indent:ind+16,color:"#333"}); return; }
@@ -804,7 +808,7 @@ async function makePdf(onProg){
   if(R.bd){ text("몸 회전 (카메라 한 대 추정 · 신뢰도 낮음)",28,{bold:true}); const b=k=>R.bd[k]?("가슴 "+n1(R.bd[k].chest)+"° · 골반 "+n1(R.bd[k].pelvis)+"° · 차이 "+n1(R.bd[k].x)+"°"):"측정 안 됨"; text("탑: "+b("top")+"\n임팩트: "+b("imp"),24,{indent:24}); gap(10); }
   text("클럽 궤도",28,{bold:true});
   text("진입 판정: "+(pl.finalZone?({over:"엎어 침(아웃-인)",slot:"정상(두 선 사이)",under:"인-아웃"}[pl.finalZone]):"판정 보류("+({narrow:"두 선 간격 좁음",few:"중간 구간 헤드 부족",close:"선에 너무 가까움"}[pl.hold]||"-")+")")+" · 샤프트선–어깨선 사이 "+n1(pl.widthDeg)+"° · 중간 구간 헤드 "+(pl.nDown||0)+"장면\n다운스윙 중간 헤드 위치: 샤프트선 대비 "+(pl.midShaft==null?"측정 안 됨":n1(pl.midShaft)+"% (+위/−아래, 클럽 길이 대비)")+" · 테이크백 판정 "+(pl.backOk===false?"보류":"가능"),24,{indent:24}); gap(10);
-  text("인식 품질",28,{bold:true}); text("헤드를 찾은 장면 "+R.seen+" / "+R.span+" ("+Math.round(100*R.seen/Math.max(1,R.span))+"%) · 그립 인식으로 손 위치를 쓴 장면 "+(R.nGrip==null?"없음(이전 모델)":R.nGrip)+" · 잔상 "+ghosts.length+"개",24,{indent:24}); gap(10);
+  text("인식 품질",28,{bold:true}); text("헤드를 찾은 장면 "+R.seen+" / "+R.span+" ("+Math.round(100*R.seen/Math.max(1,R.span))+"%) · 그립 인식으로 손 위치를 쓴 장면 "+(R.nGrip==null?"없음(이전 모델)":R.nGrip)+" · 잔상 "+ghosts.length+"개",24,{indent:24}); gap(10); if(R.trk&&R.trk.length){ text("구간별 헤드 추적: "+R.trk.map(t=>t.name+" "+Math.round(t.cov*100)+"%("+(t.lv==="ok"?"믿을 만함":t.lv==="mid"?"참고만":"측정 안 됨")+")").join(" · "),24,{indent:24}); gap(10); }
   if(R.M){ const m=R.M, a=q=>"손 높이 "+n1(q.handH)+" · 손 위치 "+n1(q.handX)+" · 척추 "+n1(q.tilt)+"° · 머리 좌우 "+n1(q.headX)+" 상하 "+n1(q.headY)+" · 골반 "+n1(q.hipX);
     text("비교용 수치 (몸통 길이=100, 손 높이 0=골반·100=어깨)",28,{bold:true}); text("탑: "+a(m.top)+"\n임팩트: "+a(m.imp),24,{indent:24}); gap(10); }
   // 구간별 장면(화면에 보이는 그대로: 영상 + 잔상·선)
