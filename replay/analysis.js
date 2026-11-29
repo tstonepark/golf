@@ -147,6 +147,21 @@ export function refineStart(ph,pose,fps){
 }
 // A club head is never still in the downswing. Detections that sit on one spot there (a logo, a ball, a screen icon)
 // are false: drop them instead of drawing a path or judging the plane from them.
+/* A point that stands still for 0.1 s or more is checked against the rest of the track: the club is rigid, so when the hands are in
+   the same place the head has to be near where it was the other times the hands were there. A still point that sits half a club
+   length or more away from those is not the head (a hole printed on the target cloth during the pause at the top, a mark on the net
+   after the ball hits it). Real still moments - address, top, finish - agree with the moving track around them and stay. */
+export function dropFalseStill(tr,hands,L,tl,fps){
+  if(!L||!tl) return {tr,dropped:0}; const n=tr.length, minN=Math.max(3,Math.round(0.1*fps)), gapMax=Math.max(2,Math.round(0.035*fps)), runs=[], inRun=new Uint8Array(n);
+  for(let i=0;i<n;i++){ if(!tr[i]||inRun[i]) continue; let last=i, miss=0; const idx=[i];
+    for(let j=i+1;j<n&&miss<=gapMax;j++){ const q=tr[j]; if(!q){ miss++; continue; } if(hyp(q[0]-tr[i][0],q[1]-tr[i][1])>8) break; idx.push(j); last=j; miss=0; }
+    if(last-i>=minN){ runs.push(idx); for(const k of idx) inRun[k]=1; } }
+  if(!runs.length) return {tr,dropped:0}; const out=tr.slice(), med=a=>{ const b=a.slice().sort((x,y)=>x-y); return b[b.length>>1]; }; let dropped=0;
+  for(const idx of runs){ const hs=idx.map(k=>hands[k]).filter(Boolean); if(!hs.length) continue; const hx=med(hs.map(h=>h[0])), hy=med(hs.map(h=>h[1])), cx=med(idx.map(k=>tr[k][0])), cy=med(idx.map(k=>tr[k][1]));
+    const d=[]; for(let j=0;j<n;j++){ if(!tr[j]||inRun[j]||!hands[j]) continue; if(hyp(hands[j][0]-hx,hands[j][1]-hy)<=0.12*tl) d.push(hyp(tr[j][0]-cx,tr[j][1]-cy)); }
+    d.sort((a,b)=>a-b); if(d.length>=3&&d[Math.floor(d.length*0.2)]>0.5*L){ /* not even the nearest fifth of them is close */ for(const k of idx) out[k]=null; dropped+=idx.length; } }
+  return {tr:out,dropped};
+}
 export function dropStill(tr,ph,fps){
   const out=tr.slice();
   const run=(a,b,minT,R=7)=>{ const g=Math.max(2,Math.round(minT*fps));
