@@ -211,7 +211,7 @@ button:disabled{opacity:.4}
     <p>출발값은 임의로 정한 것입니다. 써보면서 맞춰 주세요. 값은 이 폰에 저장됩니다.</p>
   </div>
   <div id="msg">
-    <h1>스윙 축 코치 <small style="font-size:12px;color:var(--dim)">v122</small></h1>
+    <h1>스윙 축 코치 <small style="font-size:12px;color:var(--dim)">v123</small></h1>
     <p id="howto"></p>
     <button class="main" id="start" style="flex:none;padding:14px 28px">이 기기 카메라로 시작</button>
     <button id="openSaved" style="flex:none;padding:14px 28px;font-size:20px;font-weight:800;margin-top:12px">저장된 영상 분석</button>
@@ -438,7 +438,8 @@ const PFX="adn-golfcoach-";
 const ICE={iceServers:[{urls:["stun:stun.l.google.com:19302","stun:stun1.l.google.com:19302"]},{urls:"stun:stun.cloudflare.com:3478"},
   {urls:["turn:eu-0.turn.peerjs.com:3478","turn:us-0.turn.peerjs.com:3478"],username:"peerjs",credential:"peerjsp"}]};
 let rback=0;
-function peerOpts(){ const o={config:ICE}; const v=new URLSearchParams(location.search).get("peer"); if(!v) return o;
+const plog=[];   // 연결 모듈(PeerJS)이 낸 경고·오류 기록 — 연결이 안 될 때 화면에 보여 준다
+function peerOpts(){ const o={config:ICE,debug:2,logFunction:(lv,...a)=>{ try{ if(lv<=2){ plog.push(a.map(x=>x&&x.message?x.message:(typeof x==="string"?x:JSON.stringify(x))).join(" ").slice(0,160)); if(plog.length>6) plog.shift(); } }catch(e){} }}; const v=new URLSearchParams(location.search).get("peer"); if(!v) return o;
   const m=v.match(/^([A-Za-z0-9.-]+):(\d{1,5})$/); if(!m) return o;
   return Object.assign(o,{host:m[1],port:+m[2],path:"/",secure:location.protocol==="https:"}); }
 // 연결 진단: 이 기기가 낸 경로 후보 종류(host=같은 와이파이 직접, srflx=공유기 바깥 주소, relay=중계)
@@ -468,7 +469,9 @@ var remoteZoom=1, keepCam=null, rpeer=null, rconn=null, remoteCode=null, remoteR
 setInterval(()=>{ if(remoteCode&&remoteUp&&Date.now()-remoteLast>6000) remoteLost("폰 신호가 6초 없음"); },1000);
 // 연결 단계: server(중개 서버 접속) → find(폰 찾기) → media(영상 연결) → up
 let rstage="", sigCnt={};
-function sigTxt(){ return " [받은 신호: 응답 "+(sigCnt.ANSWER||0)+" · 주소 "+(sigCnt.CANDIDATE||0)+" · 영상 요청 "+(sigCnt.OFFER||0)+(rpeer&&rpeer.disconnected?" · 중개 서버와 끊김":"")+(sigCnt.err?" · 진단 불가":"")+"]"; }
+function pcTxt(){ try{ const pc=rconn&&rconn.peerConnection; if(!pc) return " [연결 객체 없음]";
+  return " [상태: 신호 "+pc.signalingState+" · 경로 "+pc.iceConnectionState+" · 수집 "+pc.iceGatheringState+" · 폰 응답 "+(pc.remoteDescription&&pc.remoteDescription.type?"적용됨":"적용 안 됨")+(plog.length?" · 기록: "+plog.join(" | "):"")+"]"; }catch(e){ return " [상태 확인 실패 "+e+"]"; } }
+function sigTxt(){ return pcTxt()+" [받은 신호: 응답 "+(sigCnt.ANSWER||0)+" · 주소 "+(sigCnt.CANDIDATE||0)+" · 영상 요청 "+(sigCnt.OFFER||0)+(rpeer&&rpeer.disconnected?" · 중개 서버와 끊김":"")+(sigCnt.err?" · 진단 불가":"")+"]"; }
 function rstep(stage,text){ rstage=stage; const m="폰 연결 · "+text; setStatus(m, stage==="up"?"on":""); if(!running) $("err").textContent=""; $("rstate").textContent=text; dlog(m); }
 function remoteConnect(code,timeout){
   return new Promise((resolve,reject)=>{
