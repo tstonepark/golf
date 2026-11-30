@@ -75,7 +75,7 @@ input[type=file]{display:none}
       <div id="phase" hidden></div>
       <div id="legend" hidden><span style="color:var(--back)">━ 백스윙</span> <span style="color:var(--down)">━ 다운스윙</span> <span style="color:var(--after)">━ 팔로스루</span><br><span style="color:var(--shaft)">━ 샤프트선</span> <span style="color:var(--shoulder)">━ 어깨선</span> · 점선=가려져 추정</div>
       <div id="start">
-        <div class="big">스윙 영상 분석 <small style="font-size:16px;color:var(--dim)">v130</small></div>
+        <div class="big">스윙 영상 분석 <small style="font-size:16px;color:var(--dim)">v131</small></div>
         <p>폰에 저장된 <b>240fps 원본 영상</b>(갤러리 → Movies/SwingCam)을 불러오면 아이패드가 직접 헤드 궤적·플레인·몸 회전을 분석합니다. 처음 한 번은 모델(약 40MB)을 내려받습니다.</p>
         <button class="main" id="pick">영상 불러오기</button>
         <div id="prog"><div id="bar"><i></i></div><div id="pt"></div></div>
@@ -103,9 +103,9 @@ input[type=file]{display:none}
 <script src="../vendor/ort/ort.webgpu.min.js"></script>
 <script src="../vendor/mp4box/mp4box.all.min.js"></script>
 <script type="module">
-import {W,H,setFrame,loadHead,headInfer,demux,decodeRange} from "./engine.js?v=130";
-import * as A from "./analysis.js?v=130";
-import {diagnose,summary} from "./diagnose.js?v=130";
+import {W,H,setFrame,loadHead,headInfer,demux,decodeRange} from "./engine.js?v=131";
+import * as A from "./analysis.js?v=131";
+import {diagnose,summary} from "./diagnose.js?v=131";
 const $=id=>document.getElementById(id);
 let R=null, showLines=true, vfps=240;
 
@@ -346,13 +346,16 @@ function detailHtml(){
   }
   h+=`<div class="card"><h3>측정 품질</h3><div class="row"><span>헤드 실측</span><b>${Math.round(seen/span*100)}%</b></div>${(R.trk||[]).map(t=>`<div class="row"><span>· ${t.name}</span><b class="${t.lv==="ok"?"ok":t.lv==="mid"?"warn":"bad"}">${Math.round(t.cov*100)}% · ${t.lv==="ok"?"믿을 만함":t.lv==="mid"?"참고만":"측정 안 됨"}</b></div>`).join("")}${(R.trk||[]).some(t=>t.lv!=="ok")?`<div class="dimt">비율이 낮은 구간에서는 헤드를 놓쳤습니다. 그 구간의 헤드 잔상과 궤도 값은 믿지 마세요(가장 길게 놓친 시간: ${(R.trk||[]).filter(t=>t.lv!=="ok").map(t=>t.name+" "+t.gap+"초").join(" · ")}).</div>`:""}
     <div class="row"><span>영상</span><b>${Math.round(fps/(R.slow||1))}fps${R.slow>1?" (슬로모션 약 "+R.slow+"배)":""} · ${({face:"정면",dtl:"후면",angle:"비스듬"})[R.view]||"-"}</b></div><div class="row"><span>분석 시간</span><b>${R.phone?"폰에서 ":""}${Math.round(R.secs||0)}초</b></div>
-    <div class="dimt">${R.name?R.name+" · ":""}엔진 ${R.ep}/${R.pd} · 분석기 v130</div></div>`;
+    <div class="dimt">${R.name?R.name+" · ":""}엔진 ${R.ep}/${R.pd} · 분석기 v131</div></div>`;
   return h;
 }
 const HK="swinghist";
 function hist(){ try{ return JSON.parse(localStorage.getItem(HK)||"[]"); }catch(e){ return []; } }
 /* 드라이버와 아이언은 몸 이동량이 달라서 섞어 비교하면 판정이 틀린다. 클럽을 고르면 같은 클럽 기록끼리만 비교한다(클럽 기록이 없는 옛 스윙은 제외). */
 function histV(){ const c=R&&R.club; return hist().filter(x=>x.view===R.view&&(!c||x.club===c)); }
+/* 분석 영상(잔상·선이 그려진, 느리게 다시 녹화된 영상)이나 슬로모션 영상을 분석한 값은 원본과 다르다. 기록·기준에 넣지 않고, 이미 들어간 것은 지운다. */
+const isDerived=()=>!!R&&(/^swing-analysis-/i.test(R.name||"")||(R.slow||1)>1.5);
+(function purgeDerived(){ try{ const bad=x=>x&&/^swing-analysis-/i.test(x.name||""); const a=hist(); if(a.some(bad)) localStorage.setItem(HK,JSON.stringify(a.filter(x=>!bad(x)))); const o=JSON.parse(localStorage.getItem("swingbase")||"{}"); let ch=false; for(const k of Object.keys(o)) if(bad(o[k])){ delete o[k]; ch=true; } if(ch) localStorage.setItem("swingbase",JSON.stringify(o)); }catch(e){} })();
 function saveHist(rec){ try{ const a=hist().filter(x=>!(x.name&&x.name===rec.name&&Math.abs((x.down||0)-(rec.down||0))<0.005)); a.push(rec); localStorage.setItem(HK,JSON.stringify(a.slice(-200))); }catch(e){} }
 function histHtml(){
   const a=histV().slice(-8); if(a.length<2) return `<div class="dimt">스윙을 2개 이상 분석하면 여기에서 비교됩니다. (이 기기에 저장)</div>`;
@@ -382,7 +385,8 @@ const BK="swingbase";
 const bkey=()=>R.view+(R.club?":"+R.club:"");
 function getBase(v){ try{ return (JSON.parse(localStorage.getItem(BK)||"{}"))[v]||null; }catch(e){ return null; } }
 function setBase(v,rec){ try{ const o=JSON.parse(localStorage.getItem(BK)||"{}"); if(rec) o[v]=rec; else delete o[v]; localStorage.setItem(BK,JSON.stringify(o)); }catch(e){} }
-function verifyHtml(D){ if(!R.club) return `<h2>교정 검증</h2><div class="card"><div class="dimt warn">클럽을 골라야 비교합니다. 위의 「클럽」 버튼에서 아이언/드라이버를 고르세요. 두 클럽은 몸 이동량이 달라서 섞어 비교하면 좋아짐·나빠짐 판정이 틀립니다.</div></div>`;
+function verifyHtml(D){ if(isDerived()) return `<h2>교정 검증</h2><div class="card"><div class="dimt warn">${/^swing-analysis-/i.test(R.name||"")?"이 파일은 원본이 아니라 분석 영상(잔상·선이 그려진 느린 영상)입니다.":"슬로모션 영상입니다."} 값이 원본과 달라서 기록과 교정 검증에 넣지 않습니다. 검증하려면 폰 갤러리의 원본(swing_날짜_시각_240fps.mp4)을 불러오세요.</div></div>`;
+  if(!R.club) return `<h2>교정 검증</h2><div class="card"><div class="big warn">어떤 클럽으로 쳤나요?</div><div style="display:flex;gap:10px;margin:10px 0"><button data-act="club-iron" class="main" style="flex:1;font-size:22px;padding:16px">아이언</button><button data-act="club-driver" class="main" style="flex:1;font-size:22px;padding:16px">드라이버</button></div><div class="dimt">두 클럽은 몸 이동량이 달라서 섞어 비교하면 좋아짐·나빠짐 판정이 틀립니다. 클럽을 고르면 같은 클럽 기록끼리만 비교합니다.</div></div>`;
   const B=getBase(bkey()); const now=summary(R,D); const CN=({iron:"아이언",driver:"드라이버"})[R.club];
   const btn=`<button data-act="setbase" style="width:100%;margin-top:8px">이 스윙을 ‘교정 전’ 기준으로 지정</button>`;
   if(!B) return (D.plan&&D.plan.length)?"":`<h2>교정 검증</h2><div class="card"><div class="dimt">${CN} 교정 전 기준 스윙이 없습니다(클럽 기록이 없는 예전 스윙은 클럽이 섞여 있어 쓰지 않습니다). 기준으로 삼을 스윙에서 아래 버튼을 누르면, 이후 같은 방향 스윙이 그것과 비교됩니다.</div>${btn}</div>`;
@@ -544,7 +548,7 @@ async function makeFixPics(){ const my=++fixTok, box=$("fixpics"); if(!box||!R||
   finally{ try{ gv.removeAttribute("src"); gv.load(); }catch(e){} gv.remove(); } }
 function results(save,toggled){
   R.club=club||null; updClub();
-  const D=diagnose(R); R.D=D; if(save){ const rec=summary(R,D); saveHist(rec); if(toggled){ /* 클럽 버튼을 돌리는 중에 지나친 클럽에 이 스윙이 기준으로 남지 않게 한다 */ for(const c of ["iron","driver"]){ const k=R.view+":"+c, b=getBase(k); if(c!==R.club&&b&&b.name===rec.name) setBase(k,null); else if(c===R.club&&b&&b.name===rec.name) setBase(k,rec); } }
+  const D=diagnose(R); R.D=D; if(save&&!isDerived()){ const rec=summary(R,D); saveHist(rec); if(toggled){ /* 클럽 버튼을 돌리는 중에 지나친 클럽에 이 스윙이 기준으로 남지 않게 한다 */ for(const c of ["iron","driver"]){ const k=R.view+":"+c, b=getBase(k); if(c!==R.club&&b&&b.name===rec.name) setBase(k,null); else if(c===R.club&&b&&b.name===rec.name) setBase(k,rec); } }
     if(R.club&&D.plan&&D.plan.length&&!getBase(bkey())) setBase(bkey(),rec); }
   const card=x=>`<div class="dx ${x.sev}"><div class="dt">${x.tier===1?"[근본 원인 후보] ":x.tier===2?"[결과] ":""}${x.title}</div>${x.tier===2?`<div class="dimt">← ${x.resultOf} 에서 이어지는 것으로 봅니다</div>`:""}
     <div class="row"><span>측정</span><b class="${x.sev==="na"?"warn":x.sev}">${x.value}</b></div>${x.ref?`<div class="row"><span>기준</span><b>${x.ref}</b></div>`:""}
@@ -553,7 +557,7 @@ function results(save,toggled){
   const na=D.items.filter(x=>x.sev==="na");
   let h=`<div class="sum ${D.issues.some(x=>x.sev==="bad")?"bad":D.issues.length?"warn":"ok"}">${D.issues.length?`고칠 점 <b>${D.issues.length}</b>가지 · 양호 ${D.good.length}가지`:`뚜렷한 문제 없음 · 양호 ${D.good.length}가지`}</div>`;
   { const m=R.ms, f=v=>(v/1000).toFixed(1);   // 어디서 시간이 걸렸는지 그대로 표시
-    h+=`<div class="dimt" style="text-align:center">분석 ${R.phone?"폰":"아이패드"} ${Math.round(R.secs||0)}초${m?` (준비 ${f(m[0])} · 1차 ${f(m[1])} · 2차 ${f(m[2])}초)`:""}${R.phoneErr?" · 폰 측정값은 쓰지 못해 아이패드가 다시 분석":""} · v130</div>`; }
+    h+=`<div class="dimt" style="text-align:center">분석 ${R.phone?"폰":"아이패드"} ${Math.round(R.secs||0)}초${m?` (준비 ${f(m[0])} · 1차 ${f(m[1])} · 2차 ${f(m[2])}초)`:""}${R.phoneErr?" · 폰 측정값은 쓰지 못해 아이패드가 다시 분석":""} · v131</div>`; }
   if(R.frameOut&&(R.trk||[]).some(t=>t.lv==="low")){ /* 추정만으로는 광각 영상에서도 잘못 떴다. 실제로 헤드를 거의 못 찾은 구간이 있을 때만 알린다 */ const f=R.frameOut, side=[f.l>0.03?"왼쪽":"",f.r>0.03?"오른쪽":""].filter(Boolean).join(" · ");
     h+=`<div class="card"><div class="dimt warn">클럽이 화면 밖으로 나갑니다(추정: ${side}). 그 구간의 헤드는 찍히지 않아 측정할 수 없고, 벽이나 조명이 헤드로 잘못 잡힐 수 있습니다. 머리·어깨·골반 이동 값에는 영향이 없습니다. 헤드 궤적까지 보려면 더 물러나거나 앱의 광각 버튼을 켜야 합니다.</div></div>`; }
   if(R.burst) h+=`<div class="card"><div class="dimt warn">이 영상은 장면이 몇 장씩 뭉쳐 찍혔습니다(광각 고속 녹화의 문제). 실제 움직임은 초당 15장 정도만 담겨 있어 시간·임팩트·클럽 관련 값이 거칩니다. 앱을 130 이상으로 올리면 광각은 고른 60fps로 찍힙니다.</div></div>`;
@@ -625,6 +629,7 @@ $("vid").addEventListener("play",()=>{ const rv=$("rv"); if(!cmpOn||!ref) return
   try{ rv.playbackRate=Math.max(0.0625,Math.min(1,$("vid").playbackRate*k)); rv.play().catch(()=>{}); }catch(e){} });
 $("vid").addEventListener("pause",()=>{ const rv=$("rv"); try{ rv.pause(); }catch(e){} syncRef(true); });
 $("res").addEventListener("click",async e=>{ const b=e.target.closest("[data-act]"); if(!b||!R) return;
+  if(/^club-/.test(b.dataset.act)){ club=b.dataset.act.slice(5); try{ localStorage.setItem("club",club); }catch(e){} updClub(); results(true,true); return; }
   try{ if(b.dataset.act==="setref"){ if(!R.M||!curFile){ b.textContent="등록할 수 없습니다(자세 측정 없음)"; return; }
       b.textContent="등록 중…"; await idbPut("ref-"+R.view,{blob:curFile,name:R.name||"기준 영상",view:R.view,fps:R.fps,n:R.n,ph:R.ph,M:R.M,ts:R.ts||null,slow:R.slow||1,path:(R.pl&&R.pl.ball&&R.cv&&R.pl.finalZone&&R.pl.backOk!==false /* 궤도 판정이 가능할 만큼 헤드를 제대로 따라간 기준 영상만 궤적을 남긴다. 못 따라간 영상의 궤적을 겹쳐 그리면 엉뚱한 선이 기준처럼 보인다 */)?{ball:R.pl.ball,L:R.pl.L,back:(R.cv.back||[]).filter(q=>q&&!q.est).map(q=>[q.x,q.y]),down:(R.cv.down||[]).filter(q=>q&&!q.est).map(q=>[q.x,q.y])}:null,t:Date.now()}); }
     else if(b.dataset.act==="setbase"){ if(R.club) setBase(bkey(),summary(R,R.D)); results(); return; }
@@ -788,7 +793,7 @@ async function makePdf(onProg){
   // 1쪽~: 요약과 진단
   newPage(); text("스윙 분석 리포트",50,{bold:true}); gap(6);
   text((R.name||"이름 없는 영상")+" · 만든 시각 "+new Date().toLocaleString("ko-KR"),24,{color:"#444"});
-  text("분석기 v130 · 방향 "+({dtl:"후면",face:"정면",angle:"비스듬"}[R.view]||R.view)+" · 영상 "+Math.round(R.fps/(R.slow||1))+"fps"+(R.slow>1?"(슬로모션 약 "+R.slow+"배) ":" ")+R.n+"장면 · 분석 "+(R.phone?"폰":"이 기기")+" "+Math.round(R.secs||0)+"초 ("+R.ep+"/"+R.pd+")",24,{color:"#444"}); rule();
+  text("분석기 v131 · 방향 "+({dtl:"후면",face:"정면",angle:"비스듬"}[R.view]||R.view)+" · 영상 "+Math.round(R.fps/(R.slow||1))+"fps"+(R.slow>1?"(슬로모션 약 "+R.slow+"배) ":" ")+R.n+"장면 · 분석 "+(R.phone?"폰":"이 기기")+" "+Math.round(R.secs||0)+"초 ("+R.ep+"/"+R.pd+")",24,{color:"#444"}); rule();
   // 결과 화면에 보이는 내용을 그대로 옮긴다(접혀 있는 '나머지'·'양호'·'상세 수치'도 펼쳐서): 종합 진단, 프로 비교, 기록 비교, 상세 수치
   { const CLR=el=>el.classList.contains("bad")?"#c62828":el.classList.contains("warn")?"#b26a00":el.classList.contains("ok")?"#1b7a3a":null, T=el=>(el.textContent||"").replace(/\s+/g," ").trim();
     const emit=(el,ind)=>{ if(el.nodeType!==1||el.tagName==="BUTTON"||el.hidden) return; if(el.id==="fixpics"){ text("(그림은 뒤쪽 「고칠 점 그림」 쪽에 있습니다)",22,{indent:ind+16,color:"#333"}); return; }
