@@ -271,7 +271,7 @@ public class MainActivity extends Activity {
             // 아이패드로는 최대 60fps만 (시간 기준: 미리보기 프레임이 드물게 와도 더 줄이지 않음)
             long tn = frame.getTimestampNs();
             if (tn - lastMotNs > 66_000_000L) { lastMotNs = tn; measureMotion(frame); }
-            if (!watchBusy && !Analyzer.busy && tn - lastWatchNs > 60_000_000L) { lastWatchNs = tn; watch(frame); }   /* 자동 저장이 꺼져 있어도 촬영 기준 안내를 위해 골퍼를 본다 */
+            if (!watchBusy && !Analyzer.busy && anPending.get() == 0 && tn - lastWatchNs > 60_000_000L) { lastWatchNs = tn; watch(frame); }   /* 자동 저장이 꺼져 있어도 촬영 기준 안내를 위해 골퍼를 본다 */
             if (sending) return;
             if (hs && tn - lastFwdNs < 15_000_000L) return; lastFwdNs = tn;
             VideoFrame.Buffer nb = SwingFrameUtil.undoRotation(frame.getBuffer(), -sensorOrientation);
@@ -564,6 +564,8 @@ public class MainActivity extends Activity {
 
     /** 저장한 원본을 아이패드로 전송 (데이터 채널, base64 조각). 아이패드가 직접 고속 분석한다. */
     private volatile int clipSeq = 0;
+    /** 줄 서 있거나 돌고 있는 폰 분석 수. 0이 아닐 때는 촬영 기준 안내용 골퍼 인식을 쉰다(같은 분석 줄을 쓰기 때문에 분석이 밀린다). */
+    private final java.util.concurrent.atomic.AtomicInteger anPending = new java.util.concurrent.atomic.AtomicInteger();
     private volatile boolean sending = false;
     private void sendClip(File src, String name, int fps, boolean trim, long srcEndAt) {
         if (dc == null || dc.state() != DataChannel.State.OPEN) return;
@@ -571,6 +573,7 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             final File f = new File(getCacheDir(), "send_" + id + ".mp4");
             java.util.concurrent.Future<?> an = null;
+            final long[] dl = {Long.MAX_VALUE};   // 이 시각이 지나면 아이패드가 이미 직접 분석을 시작했으므로 폰 분석을 그만둔다
             try {
                 // 자동 저장이면 스윙 구간(최근 5초)만 따로 묶어 보냄 → 전송량 약 30% 감소. 수동 저장은 전체.
                 int made = 0;
@@ -586,7 +589,8 @@ public class MainActivity extends Activity {
                 long size = f.length(); final int CH = 12 * 1024; /* base64 후 약 16KB: 데이터 채널 메시지 한도(64KB)보다 충분히 작게 */ int n = (int) ((size + CH - 1) / CH);
                 // 폰에서 바로 분석(전송과 동시에). 측정값만 아이패드로 보내고, 실패하면 아이패드가 대신 분석한다.
                 sendData(new JSONObject().put("t", "clipstart").put("id", id).put("name", name).put("size", size).put("n", n).put("fps", fps).put("det", 1));
-                an = Analyzer.EX.submit(() -> analyzeAndSend(f, id, ago, box));
+                anPending.incrementAndGet();
+                an = Analyzer.EX.submit(() -> { try { analyzeAndSend(f, id, ago, box, dl); } finally { anPending.decrementAndGet(); } });
                 byte[] b = new byte[CH];
                 try (InputStream in = new FileInputStream(f)) {
                     for (int i = 0; i < n; i++) {
@@ -598,21 +602,28 @@ public class MainActivity extends Activity {
                     }
                 }
                 sendData(new JSONObject().put("t", "clipend").put("id", id));
+                dl[0] = System.currentTimeMillis() + 28_000;   // 아이패드는 원본을 다 받은 뒤 30초까지만 폰 분석을 기다린다
             } catch (Exception e) { ui.post(() -> toast("아이패드 전송 실패: " + e.getMessage())); }
             finally { sending = false;
-                if (an != null) try { an.get(180, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception ignore) {}   // 분석이 파일을 다 읽은 뒤 지움
+                if (an != null) try { an.get(60, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception ignore) {}   // 분석이 파일을 다 읽은 뒤 지움
                 f.delete(); }
         }).start();
     }
 
     /** 폰 안 분석 → 측정값(JSON)을 12KB씩 나눠 아이패드로 */
-    private void analyzeAndSend(File f, int id, long ago, double[] box) {
+    private void analyzeAndSend(File f, int id, long ago, double[] box, long[] dl) {
+        /* 새 스윙이 들어왔거나(이 분석 결과는 아무도 안 쓴다) 아이패드가 기다리다 직접 분석을 시작한 뒤에는 그만둔다.
+           예전에는 끝까지 돌려서, 스윙이 이어지면 분석이 줄줄이 밀리고 폰이 과열됐다. */
+        final java.util.function.BooleanSupplier stale = () -> id != clipSeq || System.currentTimeMillis() > dl[0];
+        if (stale.getAsBoolean()) { status("이전 스윙 분석 건너뜀", false); return; }
         try {
-            Analyzer.Result r = Analyzer.run(getApplicationContext(), f, line -> status(line, false), ago, box);
+            Analyzer.Result r = Analyzer.run(getApplicationContext(), f, line -> { if (stale.getAsBoolean()) throw new java.util.concurrent.CancellationException("stale"); status(line, false); }, ago, box);
+            if (stale.getAsBoolean()) { status("이전 스윙 분석 건너뜀", false); return; }
             String s = r.json; final int CH = 12000; int n = (s.length() + CH - 1) / CH;
             for (int i = 0; i < n; i++) sendData(new JSONObject().put("t", "det").put("id", id).put("i", i).put("n", n).put("d", s.substring(i * CH, Math.min(s.length(), (i + 1) * CH))));
             status(r.summary, false);
         } catch (Throwable e) {
+            if (stale.getAsBoolean()) { status(id != clipSeq ? "이전 스윙 분석 중단(새 스윙 우선)" : "폰 분석이 늦어 중단 · 아이패드가 분석합니다", false); return; }
             String m = String.valueOf(e.getMessage() != null ? e.getMessage() : e);
             try { sendData(new JSONObject().put("t", "det").put("id", id).put("err", m)); } catch (Exception ignore) {}
             status("폰 분석 실패: " + m + " · 아이패드가 대신 분석합니다", true);
