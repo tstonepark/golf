@@ -162,6 +162,16 @@ export function dropFalseStill(tr,hands,L,tl,fps){
     d.sort((a,b)=>a-b); if(d.length>=3&&d[Math.floor(d.length*0.2)]>0.5*L){ /* not even the nearest fifth of them is close */ for(const k of idx) out[k]=null; dropped+=idx.length; } }
   return {tr:out,dropped};
 }
+/* Is the downswing above or below the backswing? Compared at the same distance from the ball (0.5 ~ 1.6 club lengths), as the
+   difference in how steeply each path rises from the ball. Both paths come from the same camera, so this does not depend on where
+   the camera stood the way "which side of a line" does. + : downswing above the backswing (steeper), - : below (shallower).
+   Value: % of the club length (hands-to-ball distance at address). */
+export function loopOffset(tr,ph,ball,L){
+  if(!ball||!L) return null; const prof=(a,b)=>{ const r=[]; for(let i=a;i<=b;i++){ const p=tr[i]; if(!p) continue; const d=hyp(p[0]-ball[0],p[1]-ball[1]); if(d>=0.45*L&&d<=1.7*L) r.push([d,Math.atan2(ball[1]-p[1],Math.abs(ball[0]-p[0]))]); } return r; };
+  const B=prof(ph.start,ph.top), Dn=prof(ph.top,ph.imp); if(B.length<5||Dn.length<3) return null; const v=[];
+  for(const [d,e] of Dn){ let best=null; for(const q of B) if(!best||Math.abs(q[0]-d)<Math.abs(best[0]-d)) best=q; if(best&&Math.abs(best[0]-d)<=0.08*L) v.push((e-best[1])*d/L*100); }
+  if(v.length<3) return null; v.sort((a,b)=>a-b); return {off:+v[v.length>>1].toFixed(1),n:v.length};
+}
 export function dropStill(tr,ph,fps){
   const out=tr.slice();
   const run=(a,b,minT,R=7)=>{ const g=Math.max(2,Math.round(minT*fps));
