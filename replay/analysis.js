@@ -209,8 +209,14 @@ export function plane(tr,ph,pose,fps){
   const ext=arr=>{ let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9; for(const c of arr){ const p=tr[c.i]; x0=Math.min(x0,p[0]); x1=Math.max(x1,p[0]); y0=Math.min(y0,p[1]); y1=Math.max(y1,p[1]); } return arr.length? hyp(x1-x0,y1-y0) : 0; };
 
   const backOk=back.length>=6&&ext(back)>=0.4*L&&widthDeg>=6;
-  return {ball,hit,hands,sh,L,back,down,backOk,
-    takeawayOver:frac(back,"over"), downSlot:frac(down,"slot"), downOver:frac(down,"over"), downUnder:frac(down,"under"),
+  /* Takeaway with the same margin as the downswing verdict. Counting every head on the "over" side of the shoulder line made two
+     near-identical swings read 0% and 100%: the heads ran right along the line. Only heads clearly past it (4% of the club length)
+     count; when most of them are within the margin the verdict is held and the plain distance from the line is shown instead. */
+  const backMid=back.filter(c=>dist(c)>=0.35*L), bs=backMid.map(c=>c.shoulder).sort((a,b)=>a-b);
+  const takeawayOver=backMid.length? backMid.filter(c=>c.shoulder>M).length/backMid.length : frac(back,"over");
+  const backClose=backMid.length>=4&&backMid.filter(c=>Math.abs(c.shoulder)<=M).length>0.4*backMid.length, takeawaySh=bs.length>=3? bs[bs.length>>1]/L*100 : null;
+  return {ball,hit,hands,sh,L,back,down,backOk,backClose,takeawaySh,
+    takeawayOver, downSlot:frac(down,"slot"), downOver:frac(down,"over"), downUnder:frac(down,"under"),
     nDown:mid.length, widthDeg, hold, midShaft, finalZone: hold? null : mode(sure)};
 }
 const mode=a=>{ const m={}; a.forEach(x=>m[x]=(m[x]||0)+1); return Object.entries(m).sort((x,y)=>y[1]-x[1])[0][0]; };

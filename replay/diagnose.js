@@ -27,6 +27,7 @@ export function diagnose(R){
   if(view==="dtl"){
     if(pl){
       if(pl.backOk===false) add({key:"takeaway",area:"궤도",sev:"na",title:"테이크백 궤도 판정 보류",value:pl.hold==="narrow"?"두 선 간격 좁음":"헤드 추적 부족",ref:"",conf:"낮음",why:pl.hold==="narrow"?"샤프트선과 어깨선 사이가 좁아 이 영상에서는 궤도를 가를 수 없습니다.":"테이크백 구간에서 헤드를 충분히 따라가지 못했습니다. 판정하지 않습니다.",drill:""});
+      else if(pl.backClose) add({key:"takeaway",area:"궤도",sev:"na",title:"테이크백 궤도: 어깨선 근처(판정 보류)",value:"어깨선에서 "+(pl.takeawaySh>=0?"바깥 ":"안쪽 ")+r0(Math.abs(pl.takeawaySh))+"%",ref:"두 선 사이",conf:"낮음",why:"헤드가 어깨선을 거의 따라 올라갑니다. 선에서 클럽 길이의 4% 안쪽이라 안팎을 가르면 스윙마다 판정이 뒤집힙니다. 판정하지 않고 선에서 떨어진 거리만 보여 줍니다.",drill:""});
       else add({key:"takeaway",area:"궤도",sev:pl.takeawayOver>0.5?"warn":"ok",title:pl.takeawayOver>0.5?"테이크백을 바깥으로 들어 올립니다":"테이크백 궤도 양호",
         value:r0(pl.takeawayOver*100)+"% 구간이 어깨선 밖",ref:"두 선 사이",conf:"보통",
         why:"허리 높이까지 헤드가 공-어깨선보다 바깥(위)으로 올라갑니다. 손과 팔로 들어 올릴 때 생깁니다.",
