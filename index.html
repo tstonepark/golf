@@ -211,7 +211,7 @@ button:disabled{opacity:.4}
     <p>출발값은 임의로 정한 것입니다. 써보면서 맞춰 주세요. 값은 이 폰에 저장됩니다.</p>
   </div>
   <div id="msg">
-    <h1>스윙 축 코치 <small style="font-size:12px;color:var(--dim)">v136</small></h1>
+    <h1>스윙 축 코치 <small style="font-size:12px;color:var(--dim)">v137</small></h1>
     <p id="howto"></p>
     <button class="main" id="start" style="flex:none;padding:14px 28px">이 기기 카메라로 시작</button>
     <button id="openSaved" style="flex:none;padding:14px 28px;font-size:20px;font-weight:800;margin-top:12px">저장된 영상 분석</button>
@@ -259,6 +259,7 @@ button:disabled{opacity:.4}
     <button id="viewbtn">정면</button>
     <button id="replaybtn" disabled>리플레이</button>
     <button id="c2btn">2번 폰</button>
+    <button id="anbtn">분석: 폰</button>
   </div>
 </div>
 
@@ -521,7 +522,7 @@ function remoteConnect(code,timeout){
       // 경로 확인이 시작됐다는 건 폰을 찾았다는 뜻 → 실패 시 '경로 막힘' 안내가 나오게
       try{ rconn.peerConnection.addEventListener("iceconnectionstatechange",()=>{ const st=rconn&&rconn.peerConnection&&rconn.peerConnection.iceConnectionState;
         if(st==="checking"&&rstage==="find") rstep("media","폰 찾음 · 두 기기 사이 경로 확인 중"); if(st==="failed") rpeer&&rpeer._fail&&rpeer._fail("ice-failed"); }); }catch(e){}
-      rconn.on("open",()=>{ if(rstage==="find") rstep("media","폰 찾음 · 영상 기다리는 중"); });
+      rconn.on("open",()=>{ sendAnCfg(); if(rstage==="find") rstep("media","폰 찾음 · 영상 기다리는 중"); });
       rconn.on("data",onRemoteData);
       rconn.on("close",()=>remoteLost("데이터 연결 닫힘"));
     };
@@ -568,6 +569,10 @@ window.addEventListener("message",e=>{ if(e.origin!==location.origin||!e.data) r
   if(e.data.t==="hs-close") closeHS(); else if(e.data.t==="hs-nav") navHS(String(e.data.key||"last")); });
 // 폰이 영상과 함께 분석 측정값(det)도 보낸다. 둘 다 오면 저장하고 분석 화면으로. 측정값이 안 오면(실패·60초 초과) 영상만으로 열어 아이패드가 분석.
 const clipSt={};
+/* 분석을 어디서 할지. "폰"이면 폰이 먼저 분석해 값만 보내고, "이 기기"면 폰은 분석하지 않고 원본만 보내며 이 기기(맥북 등)가 바로 분석한다. */
+let localAn=false; try{ localAn=localStorage.getItem("localAn")==="1"; }catch(e){}
+function sendAnCfg(){ const m={t:"an",phone:!localAn}; try{ if(rconn&&rconn.open) rconn.send(m); }catch(e){} try{ if(cam2.conn&&cam2.conn.open) cam2.conn.send(m); }catch(e){} }
+function updAnBtn(){ const b=$("anbtn"); if(b){ b.textContent=localAn?"분석: 이 기기":"분석: 폰"; b.classList.toggle("on",localAn); } }
 function clipDone(key){ const s=clipSt[key]; if(!s||!s.clip||s.opened) return;
   if(s.wantDet&&s.det===undefined){ clipBtn("영상 받음 · 폰에서 분석 중…",false,key); return; }
   s.opened=true; clearTimeout(s.to);
@@ -576,9 +581,9 @@ function clipDone(key){ const s=clipSt[key]; if(!s||!s.clip||s.opened) return;
     .catch(e=>clipBtn("저장 실패: "+(e&&e.message||e),false,key)); }
 function clipRecv(d,key){
   if(d.t==="clipstart"){ clipRxs[key]={id:d.id,n:d.n|0,name:String(d.name||""),fps:d.fps|0,parts:new Array(d.n|0),got:0};
-    if(clipSt[key]) clearTimeout(clipSt[key].to); clipSt[key]={id:d.id,wantDet:!!d.det,det:undefined,clip:null,dp:[],dg:0};
+    if(clipSt[key]) clearTimeout(clipSt[key].to); clipSt[key]={id:d.id,wantDet:!!d.det&&!localAn,det:undefined,clip:null,dp:[],dg:0};
     clipBtn("고속 원본 받는 중… 0%",false,key); return; }
-  if(d.t==="det"){ const s=clipSt[key]; if(!s||s.id!==d.id||s.det!==undefined) return;
+  if(d.t==="det"){ const s=clipSt[key]; if(!s||s.id!==d.id||s.det!==undefined||!s.wantDet) return;
     if(d.err){ s.det=null; dlog("폰 분석 실패: "+String(d.err).slice(0,80)); clipDone(key); return; }
     const i=d.i|0, n=d.n|0; if(i>=0&&i<n&&s.dp[i]===undefined&&typeof d.d==="string"){ s.dp[i]=d.d; s.dg++; }
     if(n>0&&s.dg===n){ try{ s.det=JSON.parse(s.dp.join("")); }catch(e){ s.det=null; dlog("폰 분석값 해석 실패"); } s.dp=[]; clipDone(key); }
@@ -634,7 +639,7 @@ const cam2={code:null,peer:null,conn:null,up:false,last:0,retry:false,tilt:null,
       const go=()=>{ if(done||p.destroyed) return;
         try{ if(this.conn) this.conn.close(); }catch(e){}
         const c=p.connect(PFX+code,{serialization:"json"}); this.conn=c;
-        c.on("open",()=>{ dlog("2번 폰: 데이터 연결"); this.tag("폰 찾음 · 영상 기다리는 중"); });
+        c.on("open",()=>{ sendAnCfg(); dlog("2번 폰: 데이터 연결"); this.tag("폰 찾음 · 영상 기다리는 중"); });
         c.on("data",d=>{ this.last=Date.now(); if(d&&d.t==="tilt"&&isFinite(d.pitch)&&isFinite(d.roll)) this.tilt={pitch:+d.pitch,roll:+d.roll}; else if(d&&(d.t==="clipstart"||d.t==="clip"||d.t==="clipend"||d.t==="det")) clipRecv(d,"last2"); });
         c.on("close",()=>this.lost("데이터 닫힘")); };
       p.on("open",()=>{ dlog("2번 폰: 중개 서버 접속"); go(); });
@@ -1884,5 +1889,6 @@ document.addEventListener("visibilitychange",async()=>{
   if(document.visibilityState==="visible"&&running){ try{ if(navigator.wakeLock) await navigator.wakeLock.request("screen"); }catch(e){} }
 });
 </script>
+<script>try{ updAnBtn(); document.getElementById("anbtn").onclick=()=>{ localAn=!localAn; try{ localStorage.setItem("localAn",localAn?"1":"0"); }catch(e){} updAnBtn(); sendAnCfg(); }; }catch(e){ console.warn(e); }</script>
 </body>
 </html>

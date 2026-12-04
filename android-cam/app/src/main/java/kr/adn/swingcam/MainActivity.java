@@ -564,6 +564,8 @@ public class MainActivity extends Activity {
 
     /** 저장한 원본을 아이패드로 전송 (데이터 채널, base64 조각). 아이패드가 직접 고속 분석한다. */
     private volatile int clipSeq = 0;
+    /** 화면 쪽(아이패드·맥북)이 "분석: 이 기기"로 정하면 false: 폰은 분석하지 않고 원본만 보낸다 */
+    private volatile boolean phoneAn = true;
     /** 줄 서 있거나 돌고 있는 폰 분석 수. 0이 아닐 때는 촬영 기준 안내용 골퍼 인식을 쉰다(같은 분석 줄을 쓰기 때문에 분석이 밀린다). */
     private final java.util.concurrent.atomic.AtomicInteger anPending = new java.util.concurrent.atomic.AtomicInteger();
     private volatile boolean sending = false;
@@ -588,9 +590,9 @@ public class MainActivity extends Activity {
                 sending = true;   // 전송 중에는 실시간 화면 전송을 쉬어 와이파이를 원본 전송에 몰아줌
                 long size = f.length(); final int CH = 12 * 1024; /* base64 후 약 16KB: 데이터 채널 메시지 한도(64KB)보다 충분히 작게 */ int n = (int) ((size + CH - 1) / CH);
                 // 폰에서 바로 분석(전송과 동시에). 측정값만 아이패드로 보내고, 실패하면 아이패드가 대신 분석한다.
-                sendData(new JSONObject().put("t", "clipstart").put("id", id).put("name", name).put("size", size).put("n", n).put("fps", fps).put("det", 1));
-                anPending.incrementAndGet();
-                an = Analyzer.EX.submit(() -> { try { analyzeAndSend(f, id, ago, box, dl); } finally { anPending.decrementAndGet(); } });
+                sendData(new JSONObject().put("t", "clipstart").put("id", id).put("name", name).put("size", size).put("n", n).put("fps", fps).put("det", phoneAn ? 1 : 0));
+                if (phoneAn) { anPending.incrementAndGet();
+                an = Analyzer.EX.submit(() -> { try { analyzeAndSend(f, id, ago, box, dl); } finally { anPending.decrementAndGet(); } }); }
                 byte[] b = new byte[CH];
                 try (InputStream in = new FileInputStream(f)) {
                     for (int i = 0; i < n; i++) {
@@ -805,7 +807,8 @@ public class MainActivity extends Activity {
                     @Override public void onStateChange() { if (ch.state() == DataChannel.State.OPEN) ui.post(() -> onDataOpen()); }
                     @Override public void onMessage(DataChannel.Buffer buf) {
                         try { byte[] b = new byte[buf.data.remaining()]; buf.data.get(b); JSONObject m = new JSONObject(new String(b, StandardCharsets.UTF_8));
-                            if ("lens".equals(m.optString("t"))) toast("렌즈 바꾸기는 아직 지원하지 않습니다");
+                            if ("an".equals(m.optString("t"))) { phoneAn = m.optBoolean("phone", true); status(phoneAn ? "분석: 폰에서" : "분석: 화면 쪽 기기에서 (폰은 원본만 보냄)", false); }
+                            else if ("lens".equals(m.optString("t"))) toast("렌즈 바꾸기는 아직 지원하지 않습니다");
                             else if ("swing".equals(m.optString("t"))) { if (autoMode != 1) ui.postDelayed(() -> saveClip("스윙", 7_000_000L), 1200); }   // '공을 칠 때만' 모드에서는 아이패드의 동작 감지로 저장하지 않음(빈 스윙 제외)   // 피니시 뒤 조금 더 담고 저장
                         } catch (Exception ignore) {}
                     }
