@@ -99,7 +99,7 @@ public class MainActivity extends Activity {
     private Button refBtn; private TextView guideTv; private volatile double[] setupNow = null; private volatile long setupAt = 0;
     private final double[][] setupHist = new double[20][]; private int setupIdx = 0;
     private RingRecorder rr; private Surface recSurface;
-    private Button autoBtn; private boolean autoOn = true; private volatile int autoMode = 1; /* 0 끔 · 1 공을 칠 때만(동작+소리) · 2 동작만(빈 스윙 포함) */ private volatile long lastSaveAt = 0; private Thread mic; private volatile boolean micRun = false;
+    private Button autoBtn; private boolean autoOn = true; private volatile int autoMode = 1; /* 0 끔 · 1 공을 칠 때만(동작+소리) · 2 동작만(빈 스윙 포함) · 3 스크린골프(동작+공 소리+스크린 맞는 소리) */ private volatile long lastSaveAt = 0; private Thread mic; private volatile boolean micRun = false;
     private int fwd = 0;                      // 고속일 때 아이패드로는 4장 중 1장만(60fps)
     private Button speedBtn, saveBtn;
     private static final long[] SHUTTERS = {0, 500, 1000, 2000};   // 0 = 자동, 나머지 1/n 초
@@ -206,7 +206,7 @@ public class MainActivity extends Activity {
         row2.addView(speedBtn, new LinearLayout.LayoutParams(0, 170, 1));
         row2.addView(saveBtn, new LinearLayout.LayoutParams(0, 170, 1));
         root.addView(row2);
-        autoBtn = btn(""); autoBtn.setOnClickListener(v -> { autoMode = (autoMode + 1) % 3; autoOn = autoMode > 0; prefs.edit().putInt("autoMode", autoMode).putBoolean("auto", autoOn).apply(); updAutoBtn(); });
+        autoBtn = btn(""); autoBtn.setOnClickListener(v -> { final int[] ORD = {1, 3, 2, 0}; int k = 0; for (int i = 0; i < 4; i++) if (ORD[i] == autoMode) k = i; autoMode = ORD[(k + 1) % 4]; autoOn = autoMode > 0; prefs.edit().putInt("autoMode", autoMode).putBoolean("auto", autoOn).apply(); updAutoBtn(); });
         root.addView(autoBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 150));
         lensBtn = btn(""); lensBtn.setOnClickListener(v -> { wide = !wide; prefs.edit().putBoolean("wide", wide).apply(); hs = prefs.getBoolean("hs", false); updLensBtn(); updSpeedBtn(); reopenCamera(); });
         root.addView(lensBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 150));
@@ -223,7 +223,7 @@ public class MainActivity extends Activity {
         codeTv.setText(code);
         updShutterBtn(); updSpeedBtn(); updAutoBtn(); updLensBtn();
     }
-    private void updAutoBtn() { autoBtn.setText(autoMode == 1 ? "자동 저장: 공을 칠 때만" : autoMode == 2 ? "자동 저장: 빈 스윙도 포함" : "자동 저장: 끔"); }
+    private void updAutoBtn() { autoBtn.setText(autoMode == 1 ? "자동 저장: 공을 칠 때만" : autoMode == 3 ? "자동 저장: 스크린골프 (공+스크린 소리)" : autoMode == 2 ? "자동 저장: 빈 스윙도 포함" : "자동 저장: 끔"); }
 
     private void updLensBtn() { lensBtn.setText(!wide ? "렌즈: 기본 (1배)" : wideHsOk ? "렌즈: 광각 (가까이서 전신)" : "렌즈: 광각 · 이 폰은 광각에서 60fps만 됨"); }
     private void updSpeedBtn() { speedBtn.setText(hs ? "원본: 240fps 고속" : "원본: 60fps"); }
@@ -533,7 +533,7 @@ public class MainActivity extends Activity {
             if (ar.getState() != android.media.AudioRecord.STATE_INITIALIZED) {
                 try { ar.release(); ar = new android.media.AudioRecord(android.media.MediaRecorder.AudioSource.MIC, SR, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, Math.max(min, SR)); } catch (Exception e) { return; }
             }
-            short[] b = new short[N]; double bg = 300; long lastHit = 0;
+            short[] b = new short[N]; double bg = 300, prevRms = 0; long lastHit = 0, pendAt = 0; int pendPeak = 0;
             try { ar.startRecording(); } catch (Exception e) { ar.release(); return; }
             while (micRun) {
                 int k = ar.read(b, 0, N); if (k <= 0) continue;
@@ -541,13 +541,27 @@ public class MainActivity extends Activity {
                 for (int i = 0; i < k; i++) { int a = Math.abs(b[i]); sum += (double) a * a; if (a > peak) peak = a; }
                 double rms = Math.sqrt(sum / k);
                 long now = System.currentTimeMillis();
+                /* 스크린골프: 공이 맞는 소리 뒤 0.05~0.5초 안에 공이 스크린에 맞는 두 번째 소리가 난다. 빈 스윙(매트 스치는 소리)은 한 번뿐.
+                   첫 소리 뒤 이 창 안에서 '새로 솟는' 큰 소리가 오면 저장, 안 오면 빈 스윙으로 보고 버린다. */
+                if (pendAt > 0) {
+                    long dt = now - pendAt;
+                    if (dt >= 50 && peak > 6000 && rms > bg * 4 && rms > prevRms * 2) {
+                        final long at = pendAt, gap = dt; final int p1 = pendPeak, p2 = peak; pendAt = 0;
+                        if (now - lastHitSave > 5000) { lastHitSave = now; impactAt = at;
+                            status("소리 두 번(" + gap + "ms 간격, 세기 " + p1 + "→" + p2 + ") · 공으로 보고 저장", false);
+                            ui.post(() -> toast("공 + 스크린 소리 감지 · 저장합니다")); ui.postDelayed(() -> saveClip("소리", 7_000_000L), 1100); }
+                    } else if (dt > 500) { final int p1 = pendPeak; pendAt = 0;
+                        status("소리 한 번뿐(세기 " + p1 + ") · 빈 스윙으로 보고 저장 안 함", false); ui.post(() -> toast("빈 스윙으로 보고 저장 안 함")); }
+                }
                 // 충격음: 최대값이 크고(전체의 약 35% 이상) 주변 소음보다 훨씬 큼
-                if (autoOn && peak > 11000 && rms > bg * 6 && now - lastHit > 400) {
+                if (autoOn && pendAt == 0 && peak > 11000 && rms > bg * 6 && now - lastHit > 400) {
                     lastHit = now;   // (옆 타석 소리 직후 내 공 소리를 놓치지 않게, 거절한 소리는 0.4초만 막는다)
                     // 내 스윙의 소리인지: 폰이 골퍼를 보고 있으면 '방금(1초 안에) 손이 어깨 위에 있었는가(백스윙 탑)'로, 못 보고 있으면 화면 가운데 움직임으로 판단
                     final boolean poseOk = now - wSeenAt < 2500;
                     final boolean mine = poseOk ? (wHighAt > 0 && now - wHighAt < 1000) : recentMotion(1500) >= 0.02f;
-                    if (!mine) { ui.post(() -> toast("소리 감지 · 이 화면의 스윙이 아니라 저장 안 함")); }
+                    final int pk = peak; final double ratio = rms / bg;
+                    if (!mine) { ui.post(() -> toast("소리 감지 · 이 화면의 스윙이 아니라 저장 안 함")); status("소리(세기 " + pk + ", 배경의 " + Math.round(ratio) + "배) · 손이 안 올라가 있어 다른 사람 소리로 봄", false); }
+                    else if (autoMode == 3) { pendAt = now; pendPeak = peak; }
                     else if (now - lastHitSave > 5000) {
                         lastHitSave = now; impactAt = now;
                         ui.post(() -> toast("공 맞는 소리 감지 · 저장합니다"));
@@ -555,6 +569,7 @@ public class MainActivity extends Activity {
                     }
                 }
                 bg = bg * 0.995 + Math.min(rms, bg * 3) * 0.005;   // 주변 소음(충격음은 거의 반영 안 함)
+                prevRms = rms;
             }
             try { ar.stop(); } catch (Exception ignore) {}
             ar.release();
@@ -809,7 +824,7 @@ public class MainActivity extends Activity {
                         try { byte[] b = new byte[buf.data.remaining()]; buf.data.get(b); JSONObject m = new JSONObject(new String(b, StandardCharsets.UTF_8));
                             if ("an".equals(m.optString("t"))) { phoneAn = m.optBoolean("phone", true); status(phoneAn ? "분석: 폰에서" : "분석: 화면 쪽 기기에서 (폰은 원본만 보냄)", false); }
                             else if ("lens".equals(m.optString("t"))) toast("렌즈 바꾸기는 아직 지원하지 않습니다");
-                            else if ("swing".equals(m.optString("t"))) { if (autoMode != 1) ui.postDelayed(() -> saveClip("스윙", 7_000_000L), 1200); }   // '공을 칠 때만' 모드에서는 아이패드의 동작 감지로 저장하지 않음(빈 스윙 제외)   // 피니시 뒤 조금 더 담고 저장
+                            else if ("swing".equals(m.optString("t"))) { if (autoMode == 2) ui.postDelayed(() -> saveClip("스윙", 7_000_000L), 1200); }   // '공을 칠 때만' 모드에서는 아이패드의 동작 감지로 저장하지 않음(빈 스윙 제외)   // 피니시 뒤 조금 더 담고 저장
                         } catch (Exception ignore) {}
                     }
                 });
